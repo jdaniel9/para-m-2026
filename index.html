@@ -195,38 +195,50 @@ function impulse(a, sec) {
   for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6); }
   return b;
 }
-function pad(m, t, d) {
-  const a = mus.a;
+/* cada pantalla tiene su ambiente: jardín (calma), luciérnagas (magia), carta (ternura) */
+const THEMES = {
+  jardin: { chords: [[48, 55, 64, 71], [45, 52, 60, 67], [41, 48, 57, 64], [43, 50, 55, 62]], mel: [72, 74, 76, 79, 81, 84, 86], bar: 4.4, notes: 4, prob: .68, pad: 'triangle', padVol: .022, lp: 1900, rev: 3.4, wet: .6, voice: 'bell', melVol: .06 },
+  luces:  { chords: [[45, 52, 60, 64], [41, 48, 57, 60], [48, 55, 64, 67], [43, 50, 59, 62]], mel: [76, 79, 81, 84, 86, 88, 91, 93], bar: 5.2, notes: 8, prob: .62, pad: 'sine', padVol: .028, lp: 3000, rev: 4.6, wet: .78, voice: 'spark', melVol: .035 },
+  carta:  { chords: [[48, 52, 55, 64], [43, 50, 55, 62], [45, 52, 57, 60], [41, 48, 53, 57]], mel: [64, 67, 69, 72, 74, 76, 79], bar: 5, notes: 4, prob: .72, pad: 'sine', padVol: .024, lp: 1500, rev: 3.8, wet: .55, voice: 'piano', melVol: .085 }
+};
+function pad(m, n, t, d) {
+  const a = m.a, c = m.cfg;
   [-5, 5].forEach(dt => {
     const o = a.createOscillator(), g = a.createGain();
-    o.type = 'triangle'; o.frequency.value = mf(m); o.detune.value = dt;
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.022, t + 1.6); g.gain.setValueAtTime(.022, t + d - .8); g.gain.linearRampToValueAtTime(0, t + d + 1.4);
-    o.connect(g); g.connect(mus.inp); o.start(t); o.stop(t + d + 1.5);
+    o.type = c.pad; o.frequency.value = mf(n); o.detune.value = dt;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(c.padVol, t + 1.6); g.gain.setValueAtTime(c.padVol, t + d - .8); g.gain.linearRampToValueAtTime(0, t + d + 1.4);
+    o.connect(g); g.connect(m.inp); o.start(t); o.stop(t + d + 1.5);
   });
 }
-function bell(m, t) {
-  const a = mus.a, o = a.createOscillator(), o2 = a.createOscillator(), g = a.createGain(), g2 = a.createGain();
-  o.type = 'sine'; o.frequency.value = mf(m); o2.type = 'sine'; o2.frequency.value = mf(m) * 2; g2.gain.value = .22;
-  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.06, t + .015); g.gain.exponentialRampToValueAtTime(.0004, t + 2.6);
-  o.connect(g); o2.connect(g2); g2.connect(g); g.connect(mus.inp); o.start(t); o2.start(t); o.stop(t + 2.7); o2.stop(t + 2.7);
+function voice(m, n, t) {
+  const a = m.a, c = m.cfg, o = a.createOscillator(), o2 = a.createOscillator(), g = a.createGain(), g2 = a.createGain();
+  const dec = c.voice === 'piano' ? 3.2 : c.voice === 'spark' ? 1.6 : 2.6;
+  o.type = c.voice === 'piano' ? 'triangle' : 'sine'; o.frequency.value = mf(n);
+  o2.type = 'sine'; o2.frequency.value = mf(n) * (c.voice === 'spark' ? 3 : 2); g2.gain.value = c.voice === 'piano' ? .12 : .22;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(c.melVol, t + .012); g.gain.exponentialRampToValueAtTime(.0004, t + dec);
+  o.connect(g); o2.connect(g2); g2.connect(g); g.connect(m.inp); o.start(t); o2.start(t); o.stop(t + dec + .1); o2.stop(t + dec + .1);
 }
-function musicStart() {
-  const a = audio(); if (!a || mus) return;
-  const out = a.createGain(), lp = a.createBiquadFilter(), rev = a.createConvolver(), wet = a.createGain();
+function musicStart(theme) {
+  const a = audio(); if (!a) return;
+  if (mus && mus.theme === theme) return;
+  musicStop();
+  const cfg = THEMES[theme], out = a.createGain(), lp = a.createBiquadFilter(), rev = a.createConvolver(), wet = a.createGain();
   out.gain.setValueAtTime(0, a.currentTime); out.gain.linearRampToValueAtTime(1, a.currentTime + 2.5);
-  lp.type = 'lowpass'; lp.frequency.value = 1900; rev.buffer = impulse(a, 3.4); wet.gain.value = .6;
+  lp.type = 'lowpass'; lp.frequency.value = cfg.lp; rev.buffer = impulse(a, cfg.rev); wet.gain.value = cfg.wet;
   lp.connect(out); lp.connect(rev); rev.connect(wet); wet.connect(out); out.connect(a.destination);
-  mus = { a, out, inp: lp, next: a.currentTime + .2, bar: 0, timer: null };
-  const chords = [[48, 55, 64, 71], [45, 52, 60, 67], [41, 48, 57, 64], [43, 50, 55, 62]], pent = [72, 74, 76, 79, 81, 84, 86];
-  let mi = 2;
+  const m = mus = { a, out, inp: lp, cfg, theme, next: a.currentTime + .2, bar: 0, timer: null, mi: 2 };
   const tick = () => {
-    while (mus && mus.next < a.currentTime + 1.2) {
-      const t = mus.next; chords[mus.bar % 4].forEach(m => pad(m, t, 4.4));
-      for (let b = 0; b < 4; b++) if (Math.random() < .68) { mi = Math.max(0, Math.min(pent.length - 1, mi + Math.round(rnd(-1.5, 1.5)))); bell(pent[mi], t + b * 1.1 + (Math.random() < .3 ? .55 : 0)); }
-      mus.next += 4.4; mus.bar++;
+    while (mus === m && m.next < a.currentTime + 1.2) {
+      const t = m.next, step = cfg.bar / cfg.notes;
+      cfg.chords[m.bar % 4].forEach(n => pad(m, n, t, cfg.bar));
+      for (let b = 0; b < cfg.notes; b++) if (Math.random() < cfg.prob) {
+        m.mi = Math.max(0, Math.min(cfg.mel.length - 1, m.mi + Math.round(rnd(-1.5, 1.5))));
+        voice(m, cfg.mel[m.mi], t + b * step + (cfg.voice === 'bell' && Math.random() < .3 ? step / 2 : 0));
+      }
+      m.next += cfg.bar; m.bar++;
     }
   };
-  tick(); mus.timer = setInterval(tick, 250);
+  tick(); m.timer = setInterval(tick, 250);
 }
 function musicStop() {
   if (!mus) return; const m = mus; mus = null; clearInterval(m.timer);
@@ -234,7 +246,8 @@ function musicStop() {
   setTimeout(() => m.out.disconnect(), 2200);
 }
 function go(n) {
-  if (n === 1) musicStart(); else musicStop();
+  const th = { 1: 'jardin', 2: 'luces', 5: 'carta' }[n];
+  if (th) musicStart(th); else musicStop();
   screens[cur].classList.remove('on'); cur = n; screens[n].classList.add('on');
   [...$('dots').children].forEach((b, i) => b.classList.toggle('on', i === n));
   if (enter[n]) enter[n]();
